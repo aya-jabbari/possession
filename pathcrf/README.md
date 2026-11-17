@@ -179,3 +179,38 @@ passes very slow. A dedicated test compares logits within 1e-6 and requires
 identical decoded paths with and without this execution setting. Weight files
 remain unchanged; the final report checks the available original 100/140 export
 hashes as an additional full-match regression check.
+
+## Fine-tune 120 on the cleaned tracking
+
+The completed run is summarized in [FINETUNE120_EXPERIMENT.md](FINETUNE120_EXPERIMENT.md).
+
+This experiment keeps the released weights intact and writes a separate adapted
+checkpoint under `output/finetune120_clean/model/`. The teammate's cleaned NPZ
+contains tracking features and flags, not possession annotations. Training
+therefore uses only confident, algorithm-generated player-control constraints;
+uncertain times marginalize legal CRF paths. It is weakly supervised adaptation,
+not training on verified possession labels.
+
+From `possession/`:
+
+```powershell
+python -m tracker_preprocessing.pipeline
+python -m unittest pathcrf_pipeline.test_finetune pathcrf_pipeline.test_pipeline -v
+python -m pathcrf_pipeline.finetune --phase train
+python -m pathcrf_pipeline.finetune --phase predict
+python -m pathcrf_pipeline.compare_finetune --bootstrap 1000
+```
+
+The three fixed epochs start from 120. Checkpoint selection uses separate
+algorithm-labeled sequences at the end of each half. The public window plus a
+30-second margin is excluded from training and validation. The public answer key
+is opened only in the final comparison, as a correctness check under the updated
+rules; it is not used for training, epoch selection or hyperparameter tuning.
+
+The report at `output/finetune120_clean/comparison/FINETUNE_COMPARISON.md`
+separates the old raw-input pipeline, unchanged 120 on cleaned inputs, and the
+fine-tuned copy on those exact same cleaned inputs. Training and prediction
+enforce the existing answer-key filesystem guard. The frozen plan, seed, hashes,
+training history, derived examples and all full-match predictions remain local
+under the ignored `output/` directory. Training refuses to overwrite an existing
+checkpoint. Archive that experiment directory before deliberately rerunning it.
