@@ -35,7 +35,7 @@ def write_submission(path, labels):
 
 
 def execute(trial=140, threads=4, min_team_players=8, max_windows=None,
-            output_dir=None, data=None, rules=None):
+            output_dir=None, data=None, rules=None, checkpoint_path=None):
     """Predict without evaluation. Callers install the GT guard before loading data."""
     t0=time.perf_counter()
     if data is None:
@@ -45,7 +45,7 @@ def execute(trial=140, threads=4, min_team_players=8, max_windows=None,
         print('Building automatic control and stoppage evidence...',flush=True)
         rules=build_rules(data)
     from .infer import run_model
-    votes,weights,summary=run_model(data,rules,min_team_players,max_windows,threads,trial,output_dir)
+    votes,weights,summary=run_model(data,rules,min_team_players,max_windows,threads,trial,output_dir,checkpoint_path)
     if summary['accepted_windows'] == 0:
         raise RuntimeError('No usable model windows; refusing to present a rules-only run as PathCRF')
     pure,combined=combine_predictions(votes,weights,rules)
@@ -65,7 +65,7 @@ def execute(trial=140, threads=4, min_team_players=8, max_windows=None,
     summary['label_counts']={name:{v:int(np.sum(labels==v)) for v in 'HADX'}
                              for name,labels in [('model',pure),('rules',rules['labels']),('combined',combined)]}
     summary['ground_truth_access_guard_enabled']=True
-    summary['tracking_provenance']=json.loads((OUTPUT/'tracking_meta.json').read_text())
+    summary['tracking_provenance']=data.get('provenance',json.loads((OUTPUT/'tracking_meta.json').read_text()))
     (destination/'run_summary.json').write_text(json.dumps(summary,indent=2))
     print(json.dumps(summary,indent=2),flush=True)
     return summary

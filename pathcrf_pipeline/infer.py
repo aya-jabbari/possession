@@ -23,7 +23,7 @@ CHECKPOINT_SHA256 = {
 }
 
 
-def load_model(threads=4, trial=140):
+def load_model(threads=4, trial=140, checkpoint_path=None):
     from models.utils import build_model
     if trial not in TRIAL_NAMES:
         raise ValueError(f"Unsupported checkpoint: {trial}")
@@ -41,9 +41,9 @@ def load_model(threads=4, trial=140):
     if target_fps != 5 or args["window_seconds"] != 10:
         raise ValueError("Checkpoint sampling/window differs from the fixed adapter")
     model = build_model(args, device=torch.device("cpu"))
-    weights = folder/"model"/"state_dict_best_acc.pt"
+    weights = folder/"model"/"state_dict_best_acc.pt" if checkpoint_path is None else checkpoint_path
     checkpoint_hash = file_sha256(weights)
-    if checkpoint_hash != CHECKPOINT_SHA256[trial]:
+    if checkpoint_path is None and checkpoint_hash != CHECKPOINT_SHA256[trial]:
         raise ValueError(f"Checkpoint differs from the verified official saved/{trial} weights")
     state = torch.load(weights, map_location="cpu", weights_only=True)
     model.load_state_dict(state, strict=True)
@@ -51,7 +51,8 @@ def load_model(threads=4, trial=140):
     return model, {"trial":trial,"variant":TRIAL_NAMES[trial],"checkpoint_sha256":checkpoint_hash,
                    "source_commit":"1b7c6f85a6b78c92e4543fde72ca2b86a933f997",
                    "args":args,"torch_version":torch.__version__,"device":"cpu",
-                   "threads":threads,"cpu_flush_denormal":bool(flush_supported)}
+                   "threads":threads,"cpu_flush_denormal":bool(flush_supported),
+                   "fine_tuned":checkpoint_path is not None}
 
 
 @torch.inference_mode()
@@ -122,14 +123,14 @@ def predict_window(model, prepared):
 
 
 def run_model(data, rules, min_team_players=8, max_windows=None, threads=4,
-              trial=140, output_dir=None):
+              trial=140, output_dir=None, checkpoint_path=None):
     if not 1 <= min_team_players <= 11:
         raise ValueError("min_team_players must be between 1 and 11")
     from pathlib import Path
     destination = Path(output_dir) if output_dir is not None else OUTPUT
     if max_windows is not None:
         destination = destination / "smoke"
-    model, model_info = load_model(threads, trial)
+    model, model_info = load_model(threads, trial, checkpoint_path)
     schedule = window_schedule(segments_from_rules(rules))
     if max_windows is not None:
         schedule = schedule[:max_windows]
@@ -139,7 +140,11 @@ def run_model(data, rules, min_team_players=8, max_windows=None, threads=4,
     input_digest = hashlib.sha256()
     t0 = time.perf_counter()
     for i,(half,start,end) in enumerate(schedule):
-        prepared, info = make_window(data["positions"][start:end],data["team"],min_team_players)
+        if "tracklet_id" in data:
+            from .cleaned import prepare_clean_window
+            prepared, info = prepare_clean_window(data,start,end,min_team_players)
+        else:
+            prepared, info = make_window(data["positions"][start:end],data["team"],min_team_players)
         row = {"half":half,"start":start,"end_exclusive":end,**info}
         input_digest.update(json.dumps(row,sort_keys=True).encode())
         if prepared is not None:
@@ -173,7 +178,8 @@ def run_model(data, rules, min_team_players=8, max_windows=None, threads=4,
     summary={**model_info,"feature_order":FEATURE_ORDER,"min_players_per_team":min_team_players,
              "input_fingerprint_sha256":input_digest.hexdigest(),
              "decoder":"independent_argmax" if model.crf is None else type(model.crf).__name__,
-             "maximum_internal_gap_frames":5,"window_count":len(audit),"accepted_windows":len(accepted),
+             "maximum_internal_gap_frames":0 if "tracklet_id" in data else 5,
+             "window_count":len(audit),"accepted_windows":len(accepted),
              "window_reasons":dict(Counter(r["reason"] for r in audit)),
              "accepted_with_22_observed_players":sum(r["padded_nodes"]==0 for r in accepted),
              "accepted_with_padding":sum(r["padded_nodes"]>0 for r in accepted),
