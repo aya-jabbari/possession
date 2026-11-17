@@ -8,3 +8,5 @@
 # requirements-starter.txt.
 numpy
 pandas
+# tracker_preprocessing/ (Hungarian stitching: scipy.optimize.linear_sum_assignment)
+scipy

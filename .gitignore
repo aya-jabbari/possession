@@ -26,6 +26,15 @@ evaluation/results/*.csv
 evaluation/reports/
 evaluation/scoreboard.csv
 
+# tracker_preprocessing outputs -- regenerated in ~30 s by
+# `python -m tracker_preprocessing.pipeline` (see tracker_preprocessing/TRACKER_PREPROCESSING.md).
+# data/processed/ is already covered by data/* below; listed here so the intent is explicit.
+# baseline_clean_*.csv must come after the !baseline_*.csv exception above, or git would keep it.
+data/processed/
+evaluation/results/baseline_clean_*.csv
+# Local copy of the Claude Code conversation (personal; this repository is public).
+.claude_history/
+
 # Retrained automatic-label models and derived training targets (regenerate locally).
 pipeline/output/weak/
 
